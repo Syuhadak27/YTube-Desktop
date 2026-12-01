@@ -42,8 +42,11 @@ cargo test --release
 
 Every pull request is built and tested on Windows, Linux and macOS (both Apple
 Silicon and Intel). The Linux check also builds the `.deb`, `.rpm` and AppImage;
-the macOS check builds the `.app` bundle. A PR needs all checks to pass before it
-can be merged.
+the macOS check builds the `.app` bundles. The Apple Silicon bundle targets
+macOS 11; the Intel bundle is built on the latest Intel runner (macos-15-intel)
+but sets `MACOSX_DEPLOYMENT_TARGET=13.0`, so the Intel-only package runs on
+macOS 13 (Ventura) and newer. A PR needs all checks to pass before it can be
+merged.
 
 ## Reporting bugs
 

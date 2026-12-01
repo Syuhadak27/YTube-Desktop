@@ -21,31 +21,52 @@ jobs:
         include:
           - runner: macos-latest        # Apple Silicon
             arch: arm64
+            min_version: "11.0"
+            name: macos-arm64
+          # Latest Intel image for the build, but linked for Ventura so the app
+          # runs on older Intel Macs too (not a universal/arm64 binary).
           - runner: macos-15-intel      # Intel
             arch: x86_64
+            min_version: "13.0"
+            name: macos-ventura-x86_64
     runs-on: ${{ matrix.runner }}
+    env:
+      # rustc and the cc crate compile and link for this minimum macOS version.
+      # The Intel package is built on the newest runner but targets Ventura 13.
+      MACOSX_DEPLOYMENT_TARGET: ${{ matrix.min_version }}
     steps:
       - uses: actions/checkout@v4
 
       - uses: dtolnay/rust-toolchain@stable
 
+      # Keep binaries built for different minimum OS versions in separate caches.
       - uses: Swatinem/rust-cache@v2
+        with:
+          key: target-${{ matrix.min_version }}
 
       - name: Build and package
         id: pkg
         run: |
           bundle=$(bash packaging/macos/build-app.sh)
-          test "$(lipo -archs "$bundle/Contents/MacOS/streamtube")" = "${{ matrix.arch }}"
+          binary="$bundle/Contents/MacOS/streamtube"
+          test "$(lipo -archs "$binary")" = "${{ matrix.arch }}"
+          # The linked binary and the bundle must both advertise the target OS.
+          minos=$(xcrun vtool -show-build "$binary" | awk 'tolower($1) ~ /^minos:?$/ { print $2; exit }')
+          expected="${{ matrix.min_version }}"
+          echo "binary minos: $minos (expected $expected)"
+          test "${minos%%.*}" = "${expected%%.*}"
+          plutil -extract LSMinimumSystemVersion raw -o - - < "$bundle/Contents/Info.plist" \
+            | grep -qx "${{ matrix.min_version }}"
           version=$(cargo metadata --format-version 1 --no-deps --locked | plutil -extract packages.0.version raw -o - -)
           mkdir -p dist
-          ditto -c -k --sequesterRsrc --keepParent "$bundle" "dist/StreamTube-$version-macos-${{ matrix.arch }}.zip"
-          echo "file=dist/StreamTube-$version-macos-${{ matrix.arch }}.zip" >> "$GITHUB_OUTPUT"
+          ditto -c -k --sequesterRsrc --keepParent "$bundle" "dist/StreamTube-$version-${{ matrix.name }}.zip"
+          echo "file=dist/StreamTube-$version-${{ matrix.name }}.zip" >> "$GITHUB_OUTPUT"
 
       - name: Test
         run: cargo test --release --locked
 
       - uses: actions/upload-artifact@v4
         with:
-          name: macos-${{ matrix.arch }}
+          name: ${{ matrix.name }}
           path: ${{ steps.pkg.outputs.file }}
           if-no-files-found: error

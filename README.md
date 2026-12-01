@@ -202,10 +202,12 @@ sudo dnf install mpv-libs     # Fedora
 sudo pacman -S mpv            # Arch
 ```
 
-**macOS (Apple Silicon and Intel)**: download
-`StreamTube-<version>-macos-arm64.zip` or `StreamTube-<version>-macos-x86_64.zip`,
-unzip it and drag *Stream Tube.app* to Applications. Video plays through libmpv,
-so install it first:
+**macOS (Apple Silicon 11+ and Intel Ventura 13+)**: download
+`StreamTube-<version>-macos-arm64.zip` or
+`StreamTube-<version>-macos-ventura-x86_64.zip` (Intel-only), unzip it and drag
+*Stream Tube.app* to Applications. The Intel build is made on GitHub's newest
+Intel runner but linked for macOS 13, so it runs on Ventura and newer. Video
+plays through libmpv, so install it first:
 
 ```sh
 brew install mpv

@@ -15,34 +15,45 @@ app_name="Stream Tube"
 bundle_id=io.github.avaneesh-inamdar.StreamTube
 url_scheme=streamtube
 
+arch=$(uname -m)
+
+# The minimum OS version is a deliberate target, not the SDK of the build
+# machine. CI builds on the newest runner, but the Intel package must still
+# start on Ventura, so link it for macOS 13. Apple Silicon needs macOS 11.
+# MACOS_MIN_VERSION (or the standard MACOSX_DEPLOYMENT_TARGET) overrides this.
+default_minimum=11.0
+if [[ $arch == x86_64 ]]; then
+    default_minimum=13.0
+fi
+minimum_system=${MACOS_MIN_VERSION:-${MACOSX_DEPLOYMENT_TARGET:-$default_minimum}}
+# Both rustc and the cc crate (SQLite, QuickJS) honour this when compiling and
+# linking, so every object in the binary is built for the same minimum OS.
+export MACOSX_DEPLOYMENT_TARGET="$minimum_system"
+
 cargo build --release --locked >&2
 metadata=$(cargo metadata --format-version 1 --no-deps --locked)
 version=$(printf '%s' "$metadata" | plutil -extract packages.0.version raw -o - -)
 target_dir=$(printf '%s' "$metadata" | plutil -extract target_directory raw -o - -)
 binary="$target_dir/release/streamtube"
 
-arch=$(uname -m)
-
-# The binary's minimum OS version becomes the bundle's LSMinimumSystemVersion,
-# so the app never claims to run on a system it can't. `vtool` is not available
-# on every runner (and its output format has changed), so fall back to the
-# lowest version that can run this architecture, then to the SDK version.
-minimum_system=""
+# Check what the linker actually recorded: the bundle must never claim to run
+# on an older OS than the binary itself needs. `vtool` is optional locally, but
+# CI verifies this separately as well.
 if vtool=$(xcrun --find vtool 2>/dev/null) && [[ -n $vtool ]]; then
-    minimum_system=$("$vtool" -show-build "$binary" 2>/dev/null | awk '$1 == "minos" { print $2; exit }')
-fi
-if [[ -z $minimum_system ]]; then
-    minimum_system=$(xcrun --show-sdk-version 2>/dev/null || true)
-fi
-if [[ -z $minimum_system ]]; then
-    # Apple Silicon requires macOS 11; the last Intel Macs shipped with 10.15.
-    if [[ $arch == arm64 ]]; then
-        minimum_system=11.0
-    else
-        minimum_system=10.15
+    binary_min=$("$vtool" -show-build "$binary" 2>/dev/null | awk 'tolower($1) ~ /^minos:?$/ { print $2; exit }')
+    if [[ -n $binary_min ]]; then
+        # Reduce e.g. "13.0.0" to "13.0" for a MAJOR.MINOR comparison.
+        binary_min=$(awk -F. '{ print $1 "." (NF > 1 ? $2 : "0") }' <<< "$binary_min")
+        target_min=$(awk -F. '{ print $1 "." (NF > 1 ? $2 : "0") }' <<< "$minimum_system")
+        IFS=. read -r binary_major binary_minor <<< "$binary_min"
+        IFS=. read -r target_major target_minor <<< "$target_min"
+        if (( binary_major > target_major || (binary_major == target_major && binary_minor > target_minor) )); then
+            echo "Binary needs macOS $binary_min but the bundle targets $minimum_system" >&2
+            exit 1
+        fi
     fi
 fi
-echo "LSMinimumSystemVersion: $minimum_system" >&2
+echo "LSMinimumSystemVersion: $minimum_system (MACOSX_DEPLOYMENT_TARGET=$minimum_system, $arch)" >&2
 output_root="${1:-$PWD/dist/macos.noindex}"
 mkdir -p "$output_root"
 output_root=$(cd "$output_root" && pwd -P)
