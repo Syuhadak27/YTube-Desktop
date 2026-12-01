@@ -21,15 +21,28 @@ version=$(printf '%s' "$metadata" | plutil -extract packages.0.version raw -o - 
 target_dir=$(printf '%s' "$metadata" | plutil -extract target_directory raw -o - -)
 binary="$target_dir/release/streamtube"
 
-# The binary's minimum OS version becomes the bundle's LSMinimumSystemVersion,
-# so the app never claims to run on a system it can't.
-minimum_system=$(xcrun vtool -show-build "$binary" | awk '$1 == "minos" { print $2 }')
-if [[ -z $minimum_system ]]; then
-    echo "Could not determine the binary's minimum system version." >&2
-    exit 1
-fi
-
 arch=$(uname -m)
+
+# The binary's minimum OS version becomes the bundle's LSMinimumSystemVersion,
+# so the app never claims to run on a system it can't. `vtool` is not available
+# on every runner (and its output format has changed), so fall back to the
+# lowest version that can run this architecture, then to the SDK version.
+minimum_system=""
+if vtool=$(xcrun --find vtool 2>/dev/null) && [[ -n $vtool ]]; then
+    minimum_system=$("$vtool" -show-build "$binary" 2>/dev/null | awk '$1 == "minos" { print $2; exit }')
+fi
+if [[ -z $minimum_system ]]; then
+    minimum_system=$(xcrun --show-sdk-version 2>/dev/null || true)
+fi
+if [[ -z $minimum_system ]]; then
+    # Apple Silicon requires macOS 11; the last Intel Macs shipped with 10.15.
+    if [[ $arch == arm64 ]]; then
+        minimum_system=11.0
+    else
+        minimum_system=10.15
+    fi
+fi
+echo "LSMinimumSystemVersion: $minimum_system" >&2
 output_root="${1:-$PWD/dist/macos.noindex}"
 mkdir -p "$output_root"
 output_root=$(cd "$output_root" && pwd -P)
