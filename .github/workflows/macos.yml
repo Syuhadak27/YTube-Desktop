@@ -1,0 +1,51 @@
+name: macOS build
+
+on:
+  push:
+    branches: [main]
+    paths: ["src/**", "Cargo.toml", "Cargo.lock", "build.rs", "assets/**", "packaging/macos/**", ".github/workflows/macos.yml"]
+  # every pull request is built (no path filter, so the required check always reports)
+  pull_request:
+  workflow_dispatch:
+  # release.yml builds the release packages with this
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-latest        # Apple Silicon
+            arch: arm64
+          - runner: macos-15-intel      # Intel
+            arch: x86_64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build and package
+        id: pkg
+        run: |
+          bundle=$(bash packaging/macos/build-app.sh)
+          test "$(lipo -archs "$bundle/Contents/MacOS/streamtube")" = "${{ matrix.arch }}"
+          version=$(cargo metadata --format-version 1 --no-deps --locked | plutil -extract packages.0.version raw -o - -)
+          mkdir -p dist
+          ditto -c -k --sequesterRsrc --keepParent "$bundle" "dist/StreamTube-$version-macos-${{ matrix.arch }}.zip"
+          echo "file=dist/StreamTube-$version-macos-${{ matrix.arch }}.zip" >> "$GITHUB_OUTPUT"
+
+      - name: Test
+        run: cargo test --release --locked
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-${{ matrix.arch }}
+          path: ${{ steps.pkg.outputs.file }}
+          if-no-files-found: error

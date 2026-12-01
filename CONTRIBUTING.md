@@ -7,8 +7,8 @@ on the approach before you spend time on it.
 ## Building
 
 See [Building](README.md#building) in the README. In short: Rust 1.85 or newer,
-`libmpv-2.dll` in `third_party/mpv/` on Windows (or libmpv from your package
-manager on Linux), then:
+`libmpv-2.dll` in `third_party/mpv/` on Windows (libmpv from your package manager
+on Linux or macOS), then:
 
 ```sh
 cargo build --release
@@ -40,8 +40,9 @@ cargo test --release
 
 ## Pull request checks
 
-Every pull request is built and tested on Windows and Linux. The Linux check also
-builds the `.deb`, `.rpm` and AppImage. A PR needs both checks to pass before it
+Every pull request is built and tested on Windows, Linux and macOS (both Apple
+Silicon and Intel). The Linux check also builds the `.deb`, `.rpm` and AppImage;
+the macOS check builds the `.app` bundle. A PR needs all checks to pass before it
 can be merged.
 
 ## Reporting bugs
