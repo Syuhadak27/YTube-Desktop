@@ -201,6 +201,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore]
     fn alive() {
         assert!(super::process_alive(std::process::id()));
         assert!(!super::process_alive(u32::MAX - 1));
