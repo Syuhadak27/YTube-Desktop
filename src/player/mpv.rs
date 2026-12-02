@@ -206,31 +206,35 @@ fn linux_candidates(exe_dir: Option<&std::path::Path>) -> Vec<PathBuf> {
 fn lib() -> Result<&'static (Library, Fns)> {
     static LIB: std::sync::OnceLock<Result<(Library, Fns), String>> = std::sync::OnceLock::new();
     LIB.get_or_init(|| {
-        #[cfg(windows)]
-        unsafe {
-            preload_vulkan_loader();
-        }
-        #[cfg(any(windows, target_os = "linux"))]
         let exe_dir = std::env::current_exe()
             .ok()
             .and_then(|e| e.parent().map(|d| d.to_path_buf()));
-        // Linux fixes the whole order up front, plain names included.
-        #[cfg(target_os = "linux")]
-        let candidates = linux_candidates(exe_dir.as_deref());
-        #[cfg(not(target_os = "linux"))]
+        // Library loading order depends on platform
         let mut candidates = Vec::new();
         #[cfg(windows)]
-        if let Some(d) = &exe_dir {
-            candidates.extend(LIBRARY_NAMES.iter().map(|name| d.join(name)));
+        {
+            if let Some(d) = &exe_dir {
+                candidates.extend(LIBRARY_NAMES.iter().map(|name| d.join(name)));
+            }
+            candidates.push(PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/third_party/mpv/libmpv-2.dll")));
         }
-        #[cfg(windows)]
-        candidates.push(PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/third_party/mpv/libmpv-2.dll")));
         #[cfg(target_os = "macos")]
-        if let Some(d) = &exe_dir {
-            candidates.push(d.parent().map(|p| p.join("lib").join("libmpv.2.dylib")).flatten());
+        {
+            // Check exe_dir/../lib/libmpv.2.dylib for bundled library
+            if let Some(d) = &exe_dir {
+                candidates.push(d.parent().map(|p| p.join("lib").join("libmpv.2.dylib")).flatten());
+            }
+            // Then try the standard library names in the search path
+            candidates.extend(LIBRARY_NAMES.iter().map(PathBuf::from));
+        }
+        #[cfg(target_os = "linux")]
+        {
+            candidates = linux_candidates(exe_dir.as_deref());
         }
         #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
-        candidates.extend(LIBRARY_NAMES.iter().map(PathBuf::from));
+        {
+            candidates.extend(LIBRARY_NAMES.iter().map(PathBuf::from));
+        }
         open_library(candidates)
     })
     .as_ref()
